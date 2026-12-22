@@ -1,0 +1,1335 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>CasalTV</title>
+<style>
+:root{--r:#93032E;--bg:#151515;--c:#242424;--m:#aaa}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:#fff;font:15px system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:2;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;flex-wrap:wrap;gap:8px}
+h1{font-size:22px;margin-right:auto}h2{font-size:18px;margin:24px 16px 10px}
+button,input,select{font:inherit;color:#fff;background:var(--c);border:1px solid #444;border-radius:6px;padding:9px 12px}
+.p{background:var(--r);border-color:var(--r)}input{flex:1;min-width:150px}
+#hero{min-height:62vh;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:16px;background:center/cover}
+#hero h3{font-size:34px;line-height:1.05}#hero p{max-width:60ch}
+.row{display:flex;gap:10px;overflow-x:auto;padding:0 16px}
+.card{flex:0 0 130px;background:none;border:0;padding:0;text-align:left;font-size:13px}
+.card img,.ph{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px;background:var(--c);display:block}
+small{color:var(--m);display:block}video{width:100%;aspect-ratio:16/9;background:#000}
+#tela{padding:0 16px}#tela div{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+dialog{width:min(640px,100%);max-height:92vh;background:var(--bg);color:#fff;border:1px solid #444;border-radius:10px;padding:16px}
+dialog img{max-width:100%}dialog .row{padding:0}footer{padding:32px 16px;color:var(--m);font-size:12px}
+
+#playerBox{margin:18px 0;padding:12px;background:#202020;border:1px solid #444;border-radius:10px}
+#playerBox .player-controls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#playerBox select,#playerBox button{min-width:0}
+#playerFrame{width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
+#playerStatus{color:var(--m);font-size:13px;margin:8px 0}
+</style></head><body>
+<header><h1>CasalTV</h1><select id="eu"><option>Hélio</option><option>Maria</option></select>
+<input id="q" type="search" placeholder="Buscar filmes e séries" aria-label="Buscar">
+<select id="tipo" aria-label="Tipo"><option value="">Tudo</option><option value="movie">Filmes</option><option value="tv">Séries</option></select>
+<select id="gen" aria-label="Gênero"><option value="">Gêneros</option></select></header>
+<main><p id="aviso" role="status" style="padding:0 16px"></p>
+<section id="busca" hidden><h2>Resultados</h2><div class="row" style="flex-wrap:wrap"></div><button id="mais" style="margin:12px 16px">Carregar mais</button></section>
+<div id="home"><div id="hero">Carregando…</div><div id="rows"></div></div>
+<section id="tela"><h2 style="margin-inline:0">Transmissão de tela</h2><video id="v" autoplay playsinline controls></video>
+<small>Teste local: abra esta página em duas abas do mesmo navegador no computador.</small><p id="st" role="status">Desconectado</p><div><button class="p" id="ini">Iniciar transmissão</button><button id="ver">Assistir à transmissão</button><button id="fim">Encerrar</button></div></section></main>
+<dialog id="d"></dialog>
+<footer>This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+<script>
+const CASAL='helio-maria';
+const $=s=>document.querySelector(s), IMG='https://image.tmdb.org/t/p/';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const cache=new Map(), itens=new Map();
+// SOMENTE TESTE LOCAL: não publique nem envie este arquivo ao GitHub com o token
+const TOKEN='eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI4MGEzMmI2ZTBjYWQ3NDhiZjFkN2Q2ZjBiYWQyMzI4YyIsIm5iZiI6MTc5Nzk0NTE3NC43MzQwMDAyLCJzdWIiOiI2YjJhNzc1NjBkNjY5NTI1OWM3NDYyODYiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.sDMzpW3xAacpDq04I6yYDosXQIdJC6qcVzEPsAB3xKM';
+async function tmdb(path,params={}){
+ const u=path+'?'+new URLSearchParams({language:'pt-BR',...params});
+ if(!cache.has(u)) cache.set(u,fetch('https://api.themoviedb.org/3'+u,{headers:{Authorization:'Bearer '+TOKEN,accept:'application/json'}})
+  .then(r=>{if(!r.ok)throw Error('TMDB '+r.status);return r.json()}).catch(e=>{cache.delete(u);throw e}));
+ return cache.get(u);
+}
+const norm=(x,t)=>({id:x.id,tipo:t||x.media_type,titulo:x.title||x.name,poster:x.poster_path,fundo:x.backdrop_path,sinopse:x.overview,ano:(x.release_date||x.first_air_date||'').slice(0,4),generos:x.genre_ids||(x.genres||[]).map(g=>g.id)});
+function card(i){const k=i.tipo+':'+i.id;itens.set(k,i);
+ return `<button class="card" data-k="${k}">${i.poster?`<img loading="lazy" src="${IMG}w342${i.poster}" alt="">`:'<span class="ph"></span>'}${esc(i.titulo)}<small>${i.ano} ${i.tipo=='tv'?'Série':'Filme'}${i.quem?', por '+esc(i.quem):''}</small></button>`}
+function fileira(nome,l,id){let s=id&&$('#'+id);if(!s){s=document.createElement('section');if(id)s.id=id;$('#rows').append(s)}
+ s.innerHTML=`<h2>${nome}</h2><div class="row">${l.map(card).join('')||'<small>Nada por aqui ainda. Abra um título para salvar.</small>'}</div>`}
+
+/* Lista compartilhada */
+let lista=[];try{lista=JSON.parse(localStorage.casaltv||'[]')}catch{}
+function minhas(){fileira('Nossa lista',lista,'nl');fileira('Continuar assistindo',lista.filter(i=>i.continuar),'ca')}
+async function salvar(i,remover){
+ lista=lista.filter(x=>x.tipo+x.id!=i.tipo+i.id);if(!remover)lista.push(i);
+ try{localStorage.casaltv=JSON.stringify(lista)}catch{}
+ minhas()}
+
+
+/* Player integrado: fontes, IDs externos e anime */
+let playerItem=null, playerDetails=null, playerSeason=1, playerEpisode=1, playerSourceId=NON_ANIME_DEFAULT_SOURCE;
+const PLAYER_ACCENT='#93032E';
+const playerSourceOptions=(item)=>{
+ const anime=isAnimeContent(item,playerDetails);
+ return PLAYER_SOURCES.filter(s=>{
+  if(s.movieOnly && item.tipo!=='movie') return false;
+  if(s.async) return true;
+  if(anime) return !s.tag || s.tag==='ANIME' || s.supportsAnime;
+  return !s.tag;
+ });
+};
+function playerMarkup(item,details){
+ playerItem=item;playerDetails=details;playerSeason=1;playerEpisode=1;
+ const sources=playerSourceOptions(item);
+ if(!sources.some(s=>s.id===playerSourceId)) playerSourceId=(isAnimeContent(item,details)?ANIME_DEFAULT_SOURCE:NON_ANIME_DEFAULT_SOURCE);
+ if(!sources.some(s=>s.id===playerSourceId)) playerSourceId=sources[0]?.id||PLAYER_SOURCES[0].id;
+ const seasons=(details.seasons||[]);
+ const isTv=item.tipo==='tv';
+ return `<section id="playerBox">
+  <h3>Reprodutor</h3>
+  <div class="player-controls">
+   <select id="playerSource" aria-label="Fonte de reprodução">${sources.map(s=>`<option value="${esc(s.id)}" ${s.id===playerSourceId?'selected':''}>${esc(s.label)}${s.note?' — '+esc(s.note):''}</option>`).join('')}</select>
+   ${isTv?`<select id="playerSeason" aria-label="Temporada">${seasons.map(s=>`<option value="${s.season_number}">Temporada ${s.season_number}</option>`).join('')}</select><select id="playerEpisode" aria-label="Episódio"><option value="1">Episódio 1</option></select>`:''}
+   <button class="p" id="loadPlayer">Carregar player</button>
+  </div>
+  <p id="playerStatus">Escolha a fonte${isTv?' e o episódio':''} e carregue o player.</p>
+  <iframe id="playerFrame" title="Reprodutor de vídeo" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>
+ </section>`;
+}
+async function fillPlayerEpisodes(season){
+ const sel=$('#playerEpisode'); if(!sel||!playerItem)return;
+ sel.innerHTML='<option>Carregando…</option>';
+ try{
+  const data=await tmdb(`/tv/${playerItem.id}/season/${season}`);
+  sel.innerHTML=(data.episodes||[]).map(ep=>`<option value="${ep.episode_number}">E${ep.episode_number} — ${esc(ep.name)}</option>`).join('')||'<option value="1">Episódio 1</option>';
+ }catch{sel.innerHTML='<option value="1">Episódio 1</option>'}
+}
+async function loadPlayer(){
+ if(!playerItem)return;
+ const status=$('#playerStatus'),frame=$('#playerFrame');
+ const sourceId=$('#playerSource')?.value||playerSourceId;
+ playerSourceId=sourceId;
+ const season=Number($('#playerSeason')?.value||1);
+ const episode=Number($('#playerEpisode')?.value||1);
+ const source=PLAYER_SOURCES.find(s=>s.id===sourceId);
+ if(!source){status.textContent='Fonte inválida.';return}
+ status.textContent='Preparando reprodução…';
+ frame.removeAttribute('src');
+ try{
+  let id=String(playerItem.id),url=null;
+  if(source.idType==='imdb') id=await fetchImdbId(playerItem.tipo,playerItem.id,TOKEN);
+  else if(source.idType==='kinopoisk') id=await fetchKinopoiskId(playerItem.tipo,playerItem.id,TOKEN);
+  if(source.async){
+   url=getSourceUrl(sourceId,playerItem.tipo,id,season,episode,{},PLAYER_ACCENT,'pt');
+   status.textContent='Esta fonte abre o catálogo do serviço. Procure o título dentro do player.';
+  }else if(isAnimeContent(playerItem,playerDetails)&&source.supportsAnime){
+   const ani=await fetchAnilistData(playerItem.titulo,'ANIME',playerItem.id);
+   if(ani?.id) url=getAnimeSourceUrl(sourceId,ani.id,episode,'sub');
+  }
+  if(!url) url=getSourceUrl(sourceId,playerItem.tipo,id,season,episode,{},PLAYER_ACCENT,'pt');
+  if(!url){status.textContent='Esta fonte não oferece uma rota compatível com este título.';return}
+  frame.src=url;
+  if(!source.async)status.textContent=`Carregando ${source.label} — ${playerItem.tipo==='movie'?'Filme':`T${season} E${episode}`}. Se não abrir, tente outra fonte.`;
+ }catch(err){
+  status.textContent=`Não foi possível preparar esta fonte: ${err.message||'erro desconhecido'}`;
+ }
+}
+function bindPlayer(item,details){
+ const source=$('#playerSource'),season=$('#playerSeason'),load=$('#loadPlayer');
+ if(source)source.onchange=()=>{playerSourceId=source.value};
+ if(season){season.onchange=async()=>{await fillPlayerEpisodes(season.value)};fillPlayerEpisodes(season.value||1)}
+ if(load)load.onclick=loadPlayer;
+}
+
+/* Detalhes */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)abrir(itens.get(b.dataset.k))});
+async function abrir(i){const d=$('#d');d.innerHTML='Carregando…';if(!d.open)d.showModal();
+ try{const p=`/${i.tipo}/${i.id}`,x=await tmdb(p),s=await tmdb(p+'/similar'),salvo=lista.find(l=>l.tipo+l.id==i.tipo+i.id);
+  d.innerHTML=`<button id="x">Fechar</button>${x.backdrop_path?`<img src="${IMG}w780${x.backdrop_path}" alt="">`:''}${x.poster_path?`<img width="110" src="${IMG}w185${x.poster_path}" alt="">`:''}
+  <h2>${esc(i.titulo)}</h2><small>${i.ano}, ${x.genres.map(g=>esc(g.name)).join(', ')}, nota ${x.vote_average.toFixed(1)}${x.runtime?`, ${x.runtime} min`:''}</small>
+  <p>${esc(x.overview||'Sem sinopse em português.')}</p>${playerMarkup(i,x)}<small>${esc((x.production_companies||[]).map(c=>c.name).join(', '))}</small>
+  ${(x.seasons||[]).map(t=>`<small>${esc(t.name)}: ${t.episode_count} episódios</small>`).join('')}
+  <p><button class="p" id="as">Assistir</button> <button id="li">${salvo?'Remover da nossa lista':'Adicionar à nossa lista'}</button> ${salvo?`<button id="co">${salvo.continuar?'Tirar de continuar':'Continuar depois'}</button>`:''}</p>
+  <h2>Semelhantes</h2><div class="row">${s.results.map(r=>card(norm(r,i.tipo))).join('')}</div>`;
+  $('#x').onclick=()=>d.close();$('#as').onclick=()=>{$('#playerBox')?.scrollIntoView({behavior:'smooth',block:'center'});loadPlayer()};bindPlayer(i,x);
+  $('#li').onclick=async()=>{await salvar(salvo||{...i,quem:$('#eu').value},!!salvo);abrir(i)};
+  if(salvo)$('#co').onclick=async()=>{await salvar({...salvo,continuar:!salvo.continuar});abrir(i)};
+ }catch{d.innerHTML='Não foi possível carregar. <button onclick="d.close()">Fechar</button>'}}
+
+/* Busca e filtros */
+let pag=1,vez=0,espera;
+async function buscar(novo){const q=$('#q').value.trim(),t=$('#tipo').value,g=$('#gen').value,on=q||t||g;
+ $('#busca').hidden=!on;$('#home').hidden=!!on;const v=++vez;if(!on)return;pag=novo?1:pag+1;
+ const box=$('#busca .row');if(novo)box.innerHTML='Buscando…';
+ try{const ts=t?[t]:['movie','tv'];
+  const rs=await Promise.all(q?[tmdb(t?'/search/'+t:'/search/multi',{query:q,page:pag})]:ts.map(k=>tmdb('/discover/'+k,{page:pag,...(g&&{with_genres:g})})));
+  if(v!=vez)return;
+  const l=rs.flatMap((r,n)=>r.results.map(x=>norm(x,q?t:ts[n]))).filter(i=>i.tipo!='person'&&(!g||i.generos.includes(+g)));
+  if(novo)box.innerHTML='';box.insertAdjacentHTML('beforeend',l.map(card).join(''));
+  if(!box.children.length)box.textContent='Nenhum resultado.';
+  $('#mais').hidden=!rs.some(r=>pag<r.total_pages);
+ }catch{box.textContent='A busca falhou. Tente de novo.'}}
+$('#q').oninput=()=>{clearTimeout(espera);espera=setTimeout(()=>buscar(true),400)};
+$('#tipo').onchange=$('#gen').onchange=()=>buscar(true);$('#mais').onclick=()=>buscar(false);
+
+function demo(){ $('#rows').innerHTML='';
+ $('#hero').style.backgroundImage='linear-gradient(150deg,#93032E,#3a0a18 50%,#151515)';
+ $('#hero').innerHTML='<h3>Noite de cinema</h3><p>Prévia do design com títulos de exemplo.</p>';
+ for(const n of ['Em alta','Filmes populares','Séries populares','Nossa lista']){const e=document.createElement('section');
+  e.innerHTML=`<h2>${n}</h2><div class="row">${[1,2,3,4,5,6].map(i=>`<div class="card"><span class="ph" style="background:linear-gradient(160deg,#93032E${i%2?'':'88'},#242424)"></span>Exemplo ${i}<small>Título fictício</small></div>`).join('')}</div>`;$('#rows').append(e)}}
+async function inicio(){
+ demo();$('#hero').textContent='Carregando…';
+ $('#rows').innerHTML='';$('#aviso').textContent='';$('#gen').length=1;
+ ['nl','ca','rec'].forEach(id=>{const s=document.createElement('section');s.id=id;$('#rows').append(s)});
+ minhas();
+ for(const [nome,p,t] of [['Em alta','/trending/all/week'],['Filmes populares','/movie/popular','movie'],['Séries populares','/tv/popular','tv'],['Em cartaz','/movie/now_playing','movie'],['Em breve','/movie/upcoming','movie'],['Séries em exibição','/tv/on_the_air','tv']]){
+  try{const l=(await tmdb(p)).results.map(x=>norm(x,t)).filter(i=>i.tipo!='person');fileira(nome,l);
+   if(p.startsWith('/trending')){const h=l[0];itens.set(h.tipo+':'+h.id,h);const e=$('#hero');
+    e.style.backgroundImage=`linear-gradient(transparent 20%,var(--bg)),url(${IMG}w1280${h.fundo})`;
+    const gs=(await tmdb(`/genre/${h.tipo}/list`)).genres.filter(g=>h.generos.includes(g.id)).map(g=>g.name).join(', ');
+    e.innerHTML=`<h3>${esc(h.titulo)}</h3><small>${h.ano} ${esc(gs)}</small><p>${esc(h.sinopse.slice(0,180))}</p><div><button class="p" onclick="tela.scrollIntoView()">Assistir</button> <button data-k="${h.tipo}:${h.id}">Ver detalhes</button></div>`}
+  }catch{$('#aviso').textContent='Parte do catálogo não carregou.'}}
+ if(lista.length){const b=lista.at(-1);try{fileira('Porque vocês salvaram '+esc(b.titulo),(await tmdb(`/${b.tipo}/${b.id}/recommendations`)).results.map(x=>norm(x,b.tipo)),'rec')}catch{}}
+ try{const g=await Promise.all(['movie','tv'].map(t=>tmdb(`/genre/${t}/list`)));
+  new Map(g.flatMap(r=>r.genres).map(x=>[x.id,x.name])).forEach((n,id)=>$('#gen').add(new Option(n,id)))}catch{}
+}
+
+/* Tela: WebRTC + Supabase Realtime */
+const eu=Math.random().toString(36).slice(2),pcs={};let canal,stream,modo;
+const st=t=>$('#st').textContent=t, envia=m=>canal.postMessage(JSON.stringify({...m,de:eu}));
+function par(id){pcs[id]?.close();const pc=pcs[id]=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});pc.fila=[];
+ pc.onicecandidate=e=>e.candidate&&envia({para:id,ice:e.candidate});pc.ontrack=e=>$('#v').srcObject=e.streams[0];
+ pc.onconnectionstatechange=()=>st({connected:'Conectado',connecting:'Conectando…',disconnected:'Conexão caiu',failed:'Falha na conexão'}[pc.connectionState]||'Aguardando');return pc}
+function entrar(){canal=new BroadcastChannel('tela-'+CASAL);canal.onmessage=async e=>{const m=JSON.parse(e.data);
+  if(m.para&&m.para!=eu)return;
+  if(m.ola&&modo=='tx'){const pc=par(m.de);stream.getTracks().forEach(t=>pc.addTrack(t,stream));await pc.setLocalDescription(await pc.createOffer());envia({para:m.de,sdp:pc.localDescription,nome:$('#eu').value})}
+  if(m.no_ar&&modo=='rx')envia({ola:1});
+  if(m.sdp){const pc=m.sdp.type=='offer'?par(m.de):pcs[m.de];await pc.setRemoteDescription(m.sdp);for(const c of pc.fila)await pc.addIceCandidate(c);
+   if(m.sdp.type=='offer'){await pc.setLocalDescription(await pc.createAnswer());envia({para:m.de,sdp:pc.localDescription});setTimeout(()=>st(m.nome+' está transmitindo'),1500)}}
+  if(m.ice){const pc=pcs[m.de];if(pc)pc.remoteDescription?pc.addIceCandidate(m.ice):pc.fila.push(m.ice)}
+  if(m.fim&&modo=='rx'){$('#v').srcObject=null;st('A transmissão foi encerrada')}
+ }}
+function parar(){if(modo=='tx')envia({fim:1});stream?.getTracks().forEach(t=>t.stop());Object.values(pcs).forEach(p=>p.close());if(canal)canal.close();canal=modo=stream=null;$('#v').srcObject=null;st('Desconectado')}
+$('#ini').onclick=async()=>{parar();
+ try{stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true})}catch{return st('Captura cancelada ou não permitida.')}
+ modo='tx';$('#v').muted=true;$('#v').srcObject=stream;stream.getVideoTracks()[0].onended=parar;entrar();envia({no_ar:1});st('Transmitindo, aguardando a outra pessoa')};
+$('#ver').onclick=async()=>{parar();modo='rx';$('#v').muted=false;entrar();envia({ola:1});st('Aguardando transmissão')};
+$('#fim').onclick=parar;
+if(!navigator.mediaDevices?.getDisplayMedia){$('#ini').disabled=true;$('#ini').textContent='Este aparelho não transmite a tela'}
+inicio();
+
+/* ── API avançada incorporada de api.js ── */
+const TMDB_BASE = "https://api.themoviedb.org/3";
+const IMG_BASE = "https://image.tmdb.org/t/p";
+
+// ── TMDB metadata language ────────────────────────────────────────────────────
+// Read lazily from localStorage so it always reflects the current setting.
+// Falls back to "en-US".
+function getTmdbLanguage() {
+  try {
+    const raw = localStorage.getItem("streambert_tmdbLang");
+    return raw ? JSON.parse(raw) : "pt-BR";
+  } catch {
+    return "pt-BR";
+  }
+}
+
+// Append the language query param to a TMDB path.
+function withLanguage(path) {
+  const lang = getTmdbLanguage();
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}language=${lang}`;
+}
+
+const imgUrl = (path, size = "w500") =>
+  path ? `${IMG_BASE}/${size}${path}` : null;
+
+// Global auth-error callback, registered by App on mount
+let _onAuthError = null;
+let _onUnreachable = null;
+const setApiErrorHandlers = (onAuth, onUnreachable) => {
+  _onAuthError = onAuth;
+  _onUnreachable = onUnreachable;
+};
+
+// ── In-memory TMDB response cache (session-scoped, cleared on page reload) ───
+// Avoids redundant network calls when navigating back to the same show.
+// TTL: 5 minutes
+const _tmdbCache = new Map(); // key → { data, expiresAt }
+const TMDB_CACHE_TTL = 5 * 60 * 1000;
+
+/** Clears the in-memory TMDB cache and the persisted trending cache.
+ * Calling this when the metadata language changes. */
+function clearTmdbCache() {
+  _tmdbCache.clear();
+  try {
+    localStorage.removeItem("streambert_trendingCache");
+  } catch {}
+}
+
+// ── Request queue (max 4 concurrent TMDB fetches) ────────────────────────────
+// Prevents bursts of 10-20 parallel requests from carousel/similar-rows rapid
+// navigation from hammering the API and triggering rate-limit responses.
+let _inflight = 0;
+const MAX_INFLIGHT = 4;
+const _waiters = [];
+
+function _acquireSlot() {
+  if (_inflight < MAX_INFLIGHT) {
+    _inflight++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => _waiters.push(resolve));
+}
+
+function _releaseSlot() {
+  _inflight--;
+  if (_waiters.length > 0) {
+    _inflight++;
+    _waiters.shift()();
+  }
+}
+
+const tmdbFetch = async (path, apiKey) => {
+  const localizedPath = withLanguage(path);
+  const cacheKey = `${apiKey}|${localizedPath}`;
+  const cached = _tmdbCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) return cached.data;
+
+  await _acquireSlot();
+
+  let res;
+  try {
+    res = await fetch(`${TMDB_BASE}${localizedPath}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+  } catch {
+    _releaseSlot();
+    _onUnreachable?.();
+    throw new Error("TMDB unreachable");
+  } finally {
+    // releaseSlot is called in the catch above for network errors;
+    // for successful responses it is called immediately below, before
+    // parsing, so the slot is held only during the actual in-flight
+    // request, not during res.json().
+  }
+
+  _releaseSlot();
+
+  if (res.status === 401 || res.status === 403) {
+    _onAuthError?.();
+    throw new Error(`TMDB ${res.status}`);
+  }
+
+  if (!res.ok) throw new Error(`TMDB ${res.status}`);
+  const data = await res.json();
+  _tmdbCache.set(cacheKey, { data, expiresAt: Date.now() + TMDB_CACHE_TTL });
+
+  // Evict stale entries to prevent unbounded memory growth
+  if (_tmdbCache.size > 80) {
+    const now = Date.now();
+    for (const [k, v] of _tmdbCache) {
+      if (now >= v.expiresAt) _tmdbCache.delete(k);
+    }
+  }
+
+  return data;
+};
+
+// Documentation:
+// https://vsembed.su/api/
+// https://peachify.top/
+// https://vidfast.vc
+// https://vidlove.cc/#embed
+// https://rentry.co/aetherdomains
+// https://vidrift.net/docs
+// https://vidnest.fun
+// https://devideosrc.co/docs
+// https://frembed.bar/api-docs
+// https://on.kinohub.vip/
+
+// ── Player Sources ────────────────────────────────────────────────────────────
+// supportsProgress: true = executeJavaScript tracking works for this source
+// cleanUserAgent:   true = load this source with the cleaned Chromium UA
+//                   (default Electron UA minus the "Electron/x.y.z" and app
+//                   tokens). Omit/false = Electron's untouched default UA.
+//
+const PLAYER_SOURCES = [
+  {
+    id: "vidsrc",
+    label: "VidSrc",
+    tag: null,
+    note: null,
+    supportsProgress: true,
+    progressViaFrames: true, // video is in a nested iframe, needs main-process frame query
+    colorParam: null, // vidsrc doesn't support color param
+    langParam: "ds_lang", // ISO 639-1 language code
+    params: {
+      autoplay: "1"
+    },
+    movieUrl: (id) => `https://vsembed.su/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://vsembed.su/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "vidfast",
+    label: "Vidfast",
+    tag: null,
+    note: null,
+    supportsProgress: true,
+    cleanUserAgent: true,
+    colorParam: "theme", // hex without # → e.g. "e50914"
+    langParam: "sub",
+    params: {
+      autoPlay: "true",
+      poster: "true",
+      title: "true",
+      pip: "hide",
+    },
+    movieUrl: (id) => `https://vidfast.vc/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://vidfast.vc/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "vidlove",
+    label: "Vidlove",
+    tag: null,
+    note: null,
+    supportsProgress: true,
+    colorParam: "primarycolor", // hex without # → e.g. "e50914"
+    params: {
+      autoplay: "true",
+      autonext: "false",
+      tour: "true",
+      showNextEpisode: "false",
+      hideautonext: "true",
+      hidenextbutton: "true",
+    },
+    movieUrl: (id) => `https://player.vidlove.cc/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://player.vidlove.cc/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "aether",
+    label: "Aether",
+    tag: null,
+    note: "Multi Lang", // Has multiple audio languages
+    supportsProgress: true,
+    colorParam: null,
+    langParam: null,
+    params: {},
+    movieUrl: (id) => `https://aether.ist/media/tmdb-movie-${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://aether.ist/media/tmdb-tv-${id}/${season}/${ep}`,
+  },
+  {
+    id: "vidrift",
+    label: "Vidrift",
+    tag: null,
+    note: "Multi Lang, Anime ✓", // Has Anime sub/dub and multi language support but not with anilistId
+    supportsProgress: true,
+    colorParam: "brandColor",
+    langParam: "sub",
+    params: {
+      title: "true",
+      hide: "next,episodes,cast",
+    },
+    movieUrl: (id) => `https://embed.vidrift.net/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://embed.vidrift.net/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "vidnest",
+    label: "Vidnest",
+    tag: null, // not anime-only -> works for movies/TV as well
+    note: "Anime ✓",
+    supportsProgress: true,
+    progressViaFrames: false,
+    supportsAnime: true, // has a dedicated anime route (AniList id + sub/dub)
+    colorParam: null, // no accent-colour query param documented
+    langParam: null,
+    params: {},
+    movieUrl: (id) => `https://vidnest.fun/movie/${id}`,
+    tvUrl: (id, season, ep) => `https://vidnest.fun/tv/${id}/${season}/${ep}`,
+    // Anime route: AniList id (not TMDB), episode number, "sub" | "dub"
+    animeUrl: (anilistId, ep, lang) =>
+      `https://vidnest.fun/anime/${anilistId}/${ep}/${lang}`,
+  },
+  {
+    id: "devideosrc",
+    label: "DeVideoSrc",
+    tag: null,
+    note: "🇩🇪",
+    supportsProgress: true,
+    progressViaFrames: true, // player may sit in a nested provider iframe -> main-process frame query
+    skipResetGuard: true, // no quality-change reset -> don't "seek back" after a manual rewind
+    idType: "imdb", // needs an IMDb ID (tt…) instead of the TMDB ID
+    colorParam: "color", // hex WITH # (URLSearchParams encodes it as %23)
+    colorWithHash: true,
+    langParam: null,
+    params: {
+      autoplay: "1",
+      muted: "0",
+    },
+    movieUrl: (id) => `https://devideosrc.co/custom/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://devideosrc.co/custom/serial/${id}/${season}/${ep}`,
+  },
+  {
+    id: "frembed",
+    label: "Frembed",
+    tag: null, // movies, TV and anime (anime uses the normal movie/serie endpoints)
+    note: "🇫🇷",
+    supportsProgress: true,
+    progressViaFrames: true,
+    skipResetGuard: true, // no quality-change reset -> don't "seek back" after a manual rewind
+    colorParam: null,
+    langParam: null,
+    params: {},
+    movieUrl: (id) => `https://frembed.uno/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://frembed.uno/embed/serie/${id}?sa=${season}&epi=${ep}`,
+  },
+  {
+    id: "kinohub",
+    label: "KinoHub",
+    tag: null,
+    note: "🇷🇺",
+    supportsProgress: true,
+    progressViaFrames: true, // player may sit in a nested iframe -> main-process frame query
+    idType: "kinopoisk", // needs a Kinopoisk ID (resolved via Wikidata)
+    movieOnly: true, // series support not implemented yet
+    colorParam: null,
+    langParam: null,
+    params: {},
+    movieUrl: (id) => `https://on.kinohub.vip/movie/${id}`,
+  },
+  {
+    id: "hianime",
+    label: "HiAnime",
+    tag: "ANIME",
+    note: null,
+    supportsProgress: true,
+    async: true,
+    params: {},
+    movieUrl: (_id) => "https://hianime.at",
+    tvUrl: (_id, _season, _ep) => "https://hianime.at",
+  },
+];
+
+// Sources that require a transparent webRequest intercept to load properly
+const NEEDS_INTERCEPT = ["vidsrc", "devideosrc", "frembed", "kinohub"];
+
+const getSourceUrl = (
+  sourceId,
+  type,
+  id,
+  season,
+  ep,
+  extraParams = {},
+  // Optional: accent hex (with or without #) and subtitle ISO lang code
+  accentColor = null,
+  subtitleLang = null,
+) => {
+  const src =
+    PLAYER_SOURCES.find((s) => s.id === sourceId) ?? PLAYER_SOURCES[0];
+  // No usable ID yet (e.g. IMDb/Kinopoisk ID still being resolved) -> no URL
+  if (!id) return null;
+  // Movie-only source requested for a series -> no URL
+  if (type !== "movie" && !src.tvUrl) return null;
+  const baseUrl =
+    type === "movie" ? src.movieUrl(id) : src.tvUrl(id, season, ep);
+  const url = new URL(baseUrl);
+
+  Object.entries(src.params || {}).forEach(([key, value]) => {
+    url.searchParams.set(key, value);
+  });
+
+  // Inject accent color into the player if the source supports it
+  if (accentColor && src.colorParam) {
+    const hex = accentColor.replace(/^#/, "");
+    url.searchParams.set(src.colorParam, src.colorWithHash ? `#${hex}` : hex);
+  }
+
+  if (subtitleLang && src.langParam) {
+    url.searchParams.set(src.langParam, subtitleLang);
+  }
+
+  Object.entries(extraParams).forEach(([key, value]) => {
+    if (value != null) {
+      url.searchParams.set(key, value);
+    }
+  });
+
+  return url.toString();
+};
+
+// ── Per-source user agent ─────────────────────────────────────────────────────
+// Provided by the main process (buildCleanUserAgent() in index.js) via preload.
+const CLEAN_USER_AGENT =
+  (typeof window !== "undefined" && window.electron?.cleanUserAgent) || "";
+
+// Source should be loaded with the cleaned Chromium UA
+const sourceUsesCleanUa = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.cleanUserAgent ?? false;
+
+const sourceNeedsImdb = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.idType === "imdb";
+
+// ── TMDB -> IMDb ID conversion ────────────────────────────────────────────────
+// IMDb IDs never change, so they are cached for the whole session (separately
+// from the 5 min tmdbFetch cache). In-flight requests are de-duplicated.
+const _imdbCache = new Map(); // "movie:123" -> "tt0123456"
+const _imdbPending = new Map(); // "movie:123" -> Promise<string>
+
+/**
+ * Resolve the IMDb ID for a TMDB movie / TV show.
+ * @param {"movie"|"tv"} type
+ * @param {number|string} tmdbId
+ * @param {string} apiKey
+ * @returns {Promise<string>} e.g. "tt0133093" (rejects if TMDB has none)
+ */
+function fetchImdbId(type, tmdbId, apiKey) {
+  const kind = type === "movie" ? "movie" : "tv";
+  const key = `${kind}:${tmdbId}`;
+  if (_imdbCache.has(key)) return Promise.resolve(_imdbCache.get(key));
+  if (_imdbPending.has(key)) return _imdbPending.get(key);
+
+  const p = tmdbFetch(`/${kind}/${tmdbId}/external_ids`, apiKey)
+    .then((data) => {
+      const imdb = data?.imdb_id;
+      if (!imdb || !/^tt\d+$/.test(imdb)) {
+        throw new Error(`No IMDb ID found for TMDB ${kind} ${tmdbId}`);
+      }
+      _imdbCache.set(key, imdb);
+      return imdb;
+    })
+    .finally(() => _imdbPending.delete(key));
+  _imdbPending.set(key, p);
+  return p;
+}
+
+// Which ID a source expects: "tmdb" (default) | "imdb" | "kinopoisk"
+const sourceIdType = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.idType ?? "tmdb";
+
+const sourceNeedsKinopoisk = (sourceId) =>
+  sourceIdType(sourceId) === "kinopoisk";
+
+// Source can only play movies (no series route yet)
+const sourceIsMovieOnly = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.movieOnly ?? false;
+
+// ── TMDB -> Kinopoisk ID conversion (via Wikidata) ────────────────────────────
+// Wikidata properties: P2603 Kinopoisk film ID, P4947 TMDB movie ID,
+// P4983 TMDB TV series ID, P345 IMDb ID.
+// Kinopoisk IDs never change -> cached for the whole session, in-flight
+// requests are de-duplicated.
+const WIKIDATA_SPARQL = "https://query.wikidata.org/sparql";
+const _kpCache = new Map(); // "movie:123" -> "5494049"
+const _kpPending = new Map(); // "movie:123" -> Promise<string>
+
+// value is validated by the callers (digits / tt+digits) before interpolation
+async function _wikidataKinopoisk(prop, value) {
+  const query = `SELECT ?kp WHERE { ?item wdt:${prop} "${value}" . ?item wdt:P2603 ?kp . } LIMIT 1`;
+  const res = await fetch(
+    `${WIKIDATA_SPARQL}?format=json&query=${encodeURIComponent(query)}`,
+  );
+  if (!res.ok) throw new Error(`Wikidata ${res.status}`);
+  const data = await res.json();
+  const kp = data?.results?.bindings?.[0]?.kp?.value;
+  return /^\d+$/.test(kp ?? "") ? kp : null;
+}
+
+/**
+ * Resolve the Kinopoisk ID for a TMDB movie / TV show via Wikidata.
+ * 1st try: TMDB ID, 2nd try (fallback): IMDb ID.
+ * @returns {Promise<string>} e.g. "5494049" (rejects if Wikidata has none)
+ */
+function fetchKinopoiskId(type, tmdbId, apiKey) {
+  const kind = type === "movie" ? "movie" : "tv";
+  const key = `${kind}:${tmdbId}`;
+  if (_kpCache.has(key)) return Promise.resolve(_kpCache.get(key));
+  if (_kpPending.has(key)) return _kpPending.get(key);
+
+  const p = (async () => {
+    if (!/^\d+$/.test(String(tmdbId))) {
+      throw new Error(`Invalid TMDB id ${tmdbId}`);
+    }
+    const tmdbProp = kind === "movie" ? "P4947" : "P4983";
+    let kp = await _wikidataKinopoisk(tmdbProp, String(tmdbId));
+    if (!kp) {
+      // Fallback: some Wikidata items only carry the IMDb ID
+      const imdb = await fetchImdbId(kind, tmdbId, apiKey).catch(() => null);
+      if (imdb && /^tt\d+$/.test(imdb)) {
+        kp = await _wikidataKinopoisk("P345", imdb);
+      }
+    }
+    if (!kp) throw new Error(`No Kinopoisk ID found for TMDB ${kind} ${tmdbId}`);
+    _kpCache.set(key, kp);
+    return kp;
+  })().finally(() => _kpPending.delete(key));
+  _kpPending.set(key, p);
+  return p;
+}
+
+const sourceSupportsProgress = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.supportsProgress ?? false;
+
+const sourceProgressViaFrames = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.progressViaFrames ?? false;
+
+const sourceSkipsResetGuard = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.skipResetGuard ?? false;
+
+const sourceIsAsync = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.async ?? false;
+
+// Source has its own anime route (AniList id + sub/dub) but is not anime-only
+const sourceSupportsAnime = (sourceId) =>
+  PLAYER_SOURCES.find((s) => s.id === sourceId)?.supportsAnime ?? false;
+
+// Source is usable for anime: anime-only (tagged) or anime-capable
+const sourceIsAnimeCapable = (sourceId) => {
+  const src = PLAYER_SOURCES.find((s) => s.id === sourceId);
+  return !!(src && (src.tag || src.supportsAnime));
+};
+
+/**
+ * Build the anime-route URL for sources that support it (e.g. Vidnest).
+ * @param {string} sourceId
+ * @param {number|string} anilistId AniList media id of the season/movie
+ * @param {number|string} episode   episode number inside that AniList entry
+ * @param {"sub"|"dub"} dubMode
+ * @returns {string|null} null if the source has no anime route or id is missing
+ */
+const getAnimeSourceUrl = (
+  sourceId,
+  anilistId,
+  episode,
+  dubMode = "sub",
+  extraParams = {},
+) => {
+  const src = PLAYER_SOURCES.find((s) => s.id === sourceId);
+  if (!src?.animeUrl || !anilistId || !episode) return null;
+  const url = new URL(
+    src.animeUrl(anilistId, episode, dubMode === "dub" ? "dub" : "sub"),
+  );
+  Object.entries(src.params || {}).forEach(([k, v]) =>
+    url.searchParams.set(k, v),
+  );
+  Object.entries(extraParams).forEach(([k, v]) => {
+    if (v != null) url.searchParams.set(k, v);
+  });
+  return url.toString();
+};
+
+// Return the next non-async source after `currentId` in PLAYER_SOURCES order
+const getNextNonAsyncSource = (currentId) => {
+  const nonAsync = PLAYER_SOURCES.filter((s) => !s.async);
+  if (nonAsync.length === 0) return null;
+  const idx = nonAsync.findIndex((s) => s.id === currentId);
+  // If currentId is itself non-async, return the next one (wrap around).
+  // If currentId is async (e.g. HiAnime), just return the first non-async.
+  if (idx < 0) return nonAsync[0].id;
+  return nonAsync[(idx + 1) % nonAsync.length].id;
+};
+
+// ── AniList API (anime metadata) ──────────────────────────────────────────────
+const ANILIST_API = "https://graphql.anilist.co";
+
+// Strip "(Source: ...)", "Note: ..." and similar attribution lines from AniList descriptions
+const cleanAnilistDescription = (desc) => {
+  if (!desc) return desc;
+  // Remove HTML by stripping all < and > characters and anything between them.
+  // Splitting on < and dropping the tag portion of each chunk is immune to
+  // unclosed/malformed tags and avoids any regex that starts with "<" (which
+  // static analysers flag as potentially incomplete).
+  let clean = desc
+    .split("<")
+    .map((chunk, i) => (i === 0 ? chunk : chunk.slice(chunk.indexOf(">") + 1)))
+    .join("")
+    .replace(/>/g, "");
+  // Remove everything from "(Source:" onwards (including multi-line variants)
+  clean = clean.replace(/\(Source:[^)]*\)/gi, "");
+  // Remove "Note: ..." sentences/paragraphs at the end
+  clean = clean.replace(/\bNote:[^\n]*/gi, "");
+  // Remove trailing whitespace, newlines, punctuation left over
+  clean = clean.replace(/[\s\n]+$/, "").trim();
+  return clean;
+};
+
+const ANILIST_QUERY = `
+query ($search: String, $type: MediaType) {
+  Media(search: $search, type: $type, sort: SEARCH_MATCH) {
+    id
+    idMal
+    title { romaji english native }
+    description(asHtml: false)
+    coverImage { extraLarge large }
+    bannerImage
+    genres
+    averageScore
+    episodes
+    status
+    season
+    seasonYear
+    studios(isMain: true) { nodes { name } }
+    startDate { year month }
+    relations {
+      edges {
+        relationType
+        node {
+          id
+          type
+          format
+          title { romaji english }
+          episodes
+          startDate { year month }
+          seasonYear
+        }
+      }
+    }
+  }
+}`;
+
+// ── AniList cache (localStorage + in-memory) ──────────────────────────────────
+const ANILIST_CACHE_KEY = "streambert_anilistCache";
+const ANILIST_CACHE_TTL = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+// loaded once on first use, flushed to localStorage on write.
+let _anilistCache = null;
+
+function getAnilistCache() {
+  if (_anilistCache) return _anilistCache;
+  try {
+    const raw = localStorage.getItem(ANILIST_CACHE_KEY);
+    _anilistCache = raw ? JSON.parse(raw) : {};
+  } catch {
+    _anilistCache = {};
+  }
+  // Evict stale entries once on load
+  const now = Date.now();
+  for (const key of Object.keys(_anilistCache)) {
+    if (now - _anilistCache[key].ts > ANILIST_CACHE_TTL) {
+      delete _anilistCache[key];
+    }
+  }
+  return _anilistCache;
+}
+
+let _anilistFlushTimer = null;
+function flushAnilistCache() {
+  if (_anilistFlushTimer) clearTimeout(_anilistFlushTimer);
+  _anilistFlushTimer = setTimeout(() => {
+    _anilistFlushTimer = null;
+    try {
+      localStorage.setItem(ANILIST_CACHE_KEY, JSON.stringify(_anilistCache));
+    } catch {}
+  }, 500);
+}
+
+// tmdbId is used as the cache key (unique per show) while title is used for the AniList search query.
+const fetchAnilistData = async (
+  title,
+  type = "ANIME",
+  tmdbId = null,
+) => {
+  const cacheKey = tmdbId
+    ? `${type}__tmdb_${tmdbId}`
+    : `${type}__${title.toLowerCase().trim()}`;
+
+  const cache = getAnilistCache();
+  const entry = cache[cacheKey];
+  if (entry && Date.now() - entry.ts <= ANILIST_CACHE_TTL) {
+    // Sanity-check: make sure cached data actually belongs to this title.
+    const cachedTitles = [
+      entry.data?.title?.romaji,
+      entry.data?.title?.english,
+      entry.data?.title?.native,
+    ]
+      .filter(Boolean)
+      .map((t) => t.toLowerCase());
+    const searchTitle = title.toLowerCase();
+    const isMismatch =
+      entry.data !== null &&
+      cachedTitles.length > 0 &&
+      !cachedTitles.some(
+        (t) => t.includes(searchTitle) || searchTitle.includes(t),
+      );
+    if (!isMismatch) return entry.data;
+    // Mismatch detected
+    delete cache[cacheKey];
+    flushAnilistCache();
+  }
+
+  try {
+    const res = await fetch(ANILIST_API, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        query: ANILIST_QUERY,
+        variables: { search: title, type },
+      }),
+    });
+    const json = await res.json();
+    const data = json?.data?.Media || null;
+
+    cache[cacheKey] = { data, ts: Date.now() };
+    flushAnilistCache();
+
+    return data;
+  } catch {
+    if (entry) return entry.data;
+    return null;
+  }
+};
+
+/**
+ * Build an ordered list of seasons from AniList data.
+ * AniList represents each season of a series as a separate Media entry
+ * linked by SEQUEL/PREQUEL relations. This function walks the SEQUEL chain
+ * starting from the fetched entry and returns seasons sorted by air date.
+ *
+ * Returns: [{ seasonNum, title, episodes, year, month }]
+ */
+const buildAnilistSeasons = (anilistData) => {
+  if (!anilistData) return null;
+
+  const main = {
+    id: anilistData.id,
+    title:
+      anilistData.title?.english ||
+      anilistData.title?.romaji ||
+      anilistData.title?.native,
+    episodes: anilistData.episodes || null,
+    year: anilistData.startDate?.year || anilistData.seasonYear || 9999,
+    month: anilistData.startDate?.month || 0,
+  };
+
+  // Collect direct TV-format sequels from relations
+  const sequels = (anilistData.relations?.edges || [])
+    .filter(
+      (e) =>
+        e.relationType === "SEQUEL" &&
+        e.node.type === "ANIME" &&
+        (e.node.format === "TV" || e.node.format === "TV_SHORT"),
+    )
+    .map((e) => ({
+      id: e.node.id,
+      title: e.node.title?.english || e.node.title?.romaji,
+      episodes: e.node.episodes || null,
+      year: e.node.startDate?.year || e.node.seasonYear || 9999,
+      month: e.node.startDate?.month || 0,
+    }));
+
+  const all = [main, ...sequels].sort((a, b) =>
+    a.year !== b.year ? a.year - b.year : a.month - b.month,
+  );
+
+  return all.map((s, i) => ({ seasonNum: i + 1, ...s }));
+};
+
+// TMDB genre ID 16 = Animation. Treat it as anime when origin_country includes JP or language is jp
+const isAnimeContent = (item, details) => {
+  const d = details || item;
+  const lang = d.original_language;
+  const countries = d.origin_country || [];
+  const genreIds = d.genre_ids || (d.genres || []).map((g) => g.id);
+  const hasAnimation = genreIds.includes(16);
+  return hasAnimation && (lang === "ja" || countries.includes("JP"));
+};
+
+// Default sources
+const ANIME_DEFAULT_SOURCE = "hianime";
+const NON_ANIME_DEFAULT_SOURCE = "vidrift";
+
+// ── Episode Group fetch (localStorage + in-memory cache, 7-day TTL) ─────────
+// Episode groups almost never change -> cache aggressively across sessions.
+const EG_CACHE_KEY = "streambert_episodeGroupCache";
+const EG_CACHE_TTL = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+let _egCache = null;
+
+function getEgCache() {
+  if (_egCache) return _egCache;
+  try {
+    const raw = localStorage.getItem(EG_CACHE_KEY);
+    _egCache = raw ? JSON.parse(raw) : {};
+  } catch {
+    _egCache = {};
+  }
+  // Evict stale entries once on load
+  const now = Date.now();
+  for (const key of Object.keys(_egCache)) {
+    if (now - _egCache[key].ts > EG_CACHE_TTL) delete _egCache[key];
+  }
+  return _egCache;
+}
+
+let _egFlushTimer = null;
+function flushEgCache() {
+  if (_egFlushTimer) clearTimeout(_egFlushTimer);
+  _egFlushTimer = setTimeout(() => {
+    _egFlushTimer = null;
+    try {
+      localStorage.setItem(EG_CACHE_KEY, JSON.stringify(_egCache));
+    } catch {}
+  }, 500);
+}
+
+const fetchEpisodeGroup = async (groupId, apiKey) => {
+  const cache = getEgCache();
+  const entry = cache[groupId];
+  if (entry && Date.now() - entry.ts <= EG_CACHE_TTL) return entry.data;
+
+  const data = await tmdbFetch(`/tv/episode_group/${groupId}`, apiKey);
+  cache[groupId] = { data, ts: Date.now() };
+  flushEgCache();
+  return data;
+};
+
+
+/* CasalTV Web Engine: armazenamento local IndexedDB + suporte opcional ao Supabase */
+/* CasalTV Web Engine
+ * Reconstructed web-side architecture inspired by MovieBox DEX structures.
+ * No proprietary MovieBox endpoints or credentials are included.
+ */
+(function (global) {
+  "use strict";
+
+  const DB_NAME = "casaltv_web";
+  const DB_VERSION = 1;
+  const STORES = ["playback", "watchlist", "preferences"];
+  const LANGUAGE_PRIORITY = ["pt-BR", "pt-PT", "en"];
+  let dbPromise;
+  let supabaseClient = null;
+  let supabaseUserId = null;
+  let progressTimer = null;
+  let activeHls = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      if (!("indexedDB" in global)) return reject(new Error("IndexedDB indisponível"));
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("playback")) {
+          const s = db.createObjectStore("playback", { keyPath: "key" });
+          s.createIndex("updatedAt", "updatedAt");
+        }
+        if (!db.objectStoreNames.contains("watchlist")) {
+          const s = db.createObjectStore("watchlist", { keyPath: "key" });
+          s.createIndex("addedAt", "addedAt");
+        }
+        if (!db.objectStoreNames.contains("preferences")) {
+          db.createObjectStore("preferences", { keyPath: "key" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("Falha ao abrir banco local"));
+    });
+    return dbPromise;
+  }
+
+  async function localPut(store, value) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(store, "readwrite");
+      tx.objectStore(store).put(value);
+      tx.oncomplete = () => resolve(value);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("Transação cancelada"));
+    });
+  }
+
+  async function localGet(store, key) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction(store, "readonly").objectStore(store).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function localAll(store) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const req = db.transaction(store, "readonly").objectStore(store).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function localDelete(store, key) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(store, "readwrite");
+      tx.objectStore(store).delete(key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  const makeKey = (item) => `${item.profile || "default"}:${item.mediaType || item.tipo || "movie"}:${item.tmdbId || item.id}`;
+  const cleanItem = (item) => ({
+    tmdbId: Number(item.tmdbId || item.id),
+    mediaType: item.mediaType || item.tipo || "movie",
+    title: item.title || item.titulo || "Sem título",
+    posterPath: item.posterPath || item.poster || null,
+    profile: item.profile || item.quem || "default"
+  });
+
+  function configureSupabase(client, userId) {
+    supabaseClient = client || null;
+    supabaseUserId = userId || null;
+  }
+
+  async function saveWatchlist(item) {
+    const clean = cleanItem(item);
+    const record = { ...clean, key: makeKey(clean), addedAt: Date.now() };
+    await localPut("watchlist", record);
+    if (supabaseClient && supabaseUserId) {
+      const row = {
+        owner_id: supabaseUserId,
+        profile_key: record.profile,
+        tmdb_id: record.tmdbId,
+        media_type: record.mediaType,
+        title: record.title,
+        poster_path: record.posterPath,
+        added_at: new Date(record.addedAt).toISOString()
+      };
+      const { error } = await supabaseClient.from("casaltv_watchlist")
+        .upsert(row, { onConflict: "owner_id,profile_key,tmdb_id,media_type" });
+      if (error) console.warn("[CasalTV] Supabase watchlist:", error.message);
+    }
+    return record;
+  }
+
+  async function removeWatchlist(item) {
+    const clean = cleanItem(item);
+    const key = makeKey(clean);
+    await localDelete("watchlist", key);
+    if (supabaseClient && supabaseUserId) {
+      const { error } = await supabaseClient.from("casaltv_watchlist").delete()
+        .eq("owner_id", supabaseUserId).eq("profile_key", clean.profile)
+        .eq("tmdb_id", clean.tmdbId).eq("media_type", clean.mediaType);
+      if (error) console.warn("[CasalTV] Supabase remove watchlist:", error.message);
+    }
+  }
+
+  async function getWatchlist(profile) {
+    const rows = await localAll("watchlist");
+    return rows.filter(x => !profile || x.profile === profile)
+      .sort((a, b) => b.addedAt - a.addedAt);
+  }
+
+  async function saveProgress(data) {
+    const item = cleanItem(data);
+    const record = {
+      ...item,
+      key: makeKey(item),
+      season: Number(data.season || 0),
+      episode: Number(data.episode || 0),
+      positionSeconds: Math.max(0, Number(data.positionSeconds || 0)),
+      durationSeconds: Math.max(0, Number(data.durationSeconds || 0)),
+      sourceId: data.sourceId || null,
+      audioLanguage: data.audioLanguage || null,
+      subtitleLanguage: data.subtitleLanguage || null,
+      completed: Boolean(data.completed),
+      updatedAt: Date.now()
+    };
+    await localPut("playback", record);
+    if (supabaseClient && supabaseUserId) {
+      const row = {
+        owner_id: supabaseUserId,
+        profile_key: record.profile,
+        tmdb_id: record.tmdbId,
+        media_type: record.mediaType,
+        title: record.title,
+        poster_path: record.posterPath,
+        season_number: record.season,
+        episode_number: record.episode,
+        position_seconds: record.positionSeconds,
+        duration_seconds: record.durationSeconds,
+        source_id: record.sourceId,
+        audio_language: record.audioLanguage,
+        subtitle_language: record.subtitleLanguage,
+        completed: record.completed,
+        updated_at: new Date(record.updatedAt).toISOString()
+      };
+      const { error } = await supabaseClient.from("casaltv_playback_history")
+        .upsert(row, { onConflict: "owner_id,profile_key,tmdb_id,media_type,season_number,episode_number" });
+      if (error) console.warn("[CasalTV] Supabase playback:", error.message);
+    }
+    return record;
+  }
+
+  async function getProgress(item, profile) {
+    const clean = cleanItem({ ...item, profile: profile || item.profile });
+    return localGet("playback", makeKey(clean));
+  }
+
+  async function getContinueWatching(profile) {
+    const rows = await localAll("playback");
+    return rows.filter(x => (!profile || x.profile === profile) && !x.completed)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  async function savePreferences(profile, preferences) {
+    const value = {
+      key: `profile:${profile || "default"}`,
+      preferredAudio: preferences.preferredAudio || "pt-BR",
+      subtitlePriority: preferences.subtitlePriority || LANGUAGE_PRIORITY,
+      subtitlesEnabled: preferences.subtitlesEnabled !== false,
+      updatedAt: Date.now()
+    };
+    await localPut("preferences", value);
+    if (supabaseClient && supabaseUserId) {
+      const { error } = await supabaseClient.from("casaltv_preferences").upsert({
+        owner_id: supabaseUserId,
+        profile_key: profile || "default",
+        preferred_audio: value.preferredAudio,
+        subtitle_priority: value.subtitlePriority,
+        subtitles_enabled: value.subtitlesEnabled,
+        updated_at: new Date(value.updatedAt).toISOString()
+      }, { onConflict: "owner_id,profile_key" });
+      if (error) console.warn("[CasalTV] Supabase preferences:", error.message);
+    }
+    return value;
+  }
+
+  async function getPreferences(profile) {
+    return (await localGet("preferences", `profile:${profile || "default"}`)) || {
+      preferredAudio: "pt-BR",
+      subtitlePriority: LANGUAGE_PRIORITY,
+      subtitlesEnabled: true
+    };
+  }
+
+  function languageRank(lang) {
+    const value = String(lang || "").toLowerCase().replace("_", "-");
+    if (value === "pt-br" || value.startsWith("pt-br")) return 0;
+    if (value === "pt-pt" || value.startsWith("pt-pt")) return 1;
+    if (value === "pt" || value.startsWith("por")) return 2;
+    if (value.startsWith("en")) return 3;
+    return 10;
+  }
+
+  function sortTracksPortugueseFirst(tracks) {
+    return [...(tracks || [])].sort((a, b) =>
+      languageRank(a.language || a.lang || a.label) -
+      languageRank(b.language || b.lang || b.label)
+    );
+  }
+
+  function loadHlsLibrary() {
+    if (global.Hls) return Promise.resolve(global.Hls);
+    if (global.__casaltvHlsPromise) return global.__casaltvHlsPromise;
+    global.__casaltvHlsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js";
+      script.onload = () => resolve(global.Hls);
+      script.onerror = () => reject(new Error("Não foi possível carregar HLS.js"));
+      document.head.appendChild(script);
+    });
+    return global.__casaltvHlsPromise;
+  }
+
+  function mountVideo(video, mediaUrl, options = {}) {
+    if (!video || !mediaUrl) throw new Error("Elemento de vídeo ou URL ausente");
+    if (activeHls) { activeHls.destroy(); activeHls = null; }
+    video.pause();
+    video.removeAttribute("src");
+    video.querySelectorAll("track").forEach(t => t.remove());
+
+    (options.subtitles || []).forEach((sub, index) => {
+      const track = document.createElement("track");
+      track.kind = "subtitles";
+      track.src = sub.url;
+      track.srclang = sub.language || "pt-BR";
+      track.label = sub.label || (sub.language === "pt-PT" ? "Português (Portugal)" : "Português (Brasil)");
+      track.default = Boolean(sub.default) || (!options.subtitles.some(x => x.default) && index === 0);
+      video.appendChild(track);
+    });
+
+    const isHls = /\.m3u8(?:$|\?)/i.test(mediaUrl);
+    if (isHls) {
+      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        video.src = mediaUrl;
+      } else {
+        return loadHlsLibrary().then(Hls => {
+          if (!Hls || !Hls.isSupported()) throw new Error("HLS não é compatível neste navegador");
+          activeHls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            backBufferLength: 30,
+            maxBufferLength: 30
+          });
+          activeHls.loadSource(mediaUrl);
+          activeHls.attachMedia(video);
+          activeHls.on(Hls.Events.ERROR, (_, data) => {
+            if (data.fatal) {
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR) activeHls.startLoad();
+              else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) activeHls.recoverMediaError();
+              else { activeHls.destroy(); activeHls = null; }
+            }
+          });
+        });
+      }
+    } else {
+      video.src = mediaUrl;
+    }
+    return Promise.resolve();
+  }
+
+  function bindProgress(video, itemProvider, intervalMs = 10000) {
+    if (progressTimer) clearInterval(progressTimer);
+    const persist = () => {
+      const item = typeof itemProvider === "function" ? itemProvider() : itemProvider;
+      if (!item || !Number.isFinite(video.currentTime)) return;
+      saveProgress({
+        ...item,
+        positionSeconds: video.currentTime,
+        durationSeconds: Number.isFinite(video.duration) ? video.duration : 0
+      }).catch(err => console.warn("[CasalTV] Falha ao salvar progresso:", err));
+    };
+    video.addEventListener("timeupdate", persist, { passive: true });
+    video.addEventListener("pause", persist);
+    video.addEventListener("ended", () => {
+      const item = typeof itemProvider === "function" ? itemProvider() : itemProvider;
+      if (item) saveProgress({ ...item, positionSeconds: video.duration || 0,
+        durationSeconds: video.duration || 0, completed: true }).catch(() => {});
+    });
+    progressTimer = setInterval(persist, intervalMs);
+    return () => {
+      clearInterval(progressTimer);
+      progressTimer = null;
+      video.removeEventListener("timeupdate", persist);
+      video.removeEventListener("pause", persist);
+    };
+  }
+
+  global.CasalTVCore = {
+    configureSupabase, openDB, saveWatchlist, removeWatchlist, getWatchlist,
+    saveProgress, getProgress, getContinueWatching,
+    savePreferences, getPreferences, sortTracksPortugueseFirst,
+    mountVideo, bindProgress,
+    destroyPlayer() { if (activeHls) activeHls.destroy(); activeHls = null; }
+  };
+})(window);
+
+/* Mantém a lista já existente sincronizada com a camada nova sem quebrar o modo offline. */
+const _casalTvOriginalSalvar = salvar;
+salvar = async function(item, remover) {
+  const result = await _casalTvOriginalSalvar(item, remover);
+  try {
+    if (remover) await CasalTVCore.removeWatchlist(item);
+    else await CasalTVCore.saveWatchlist(item);
+  } catch (err) {
+    console.warn("[CasalTV] Histórico local/DB:", err);
+  }
+  return result;
+};
+
+</script></body></html>
