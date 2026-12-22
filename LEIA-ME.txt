@@ -1,0 +1,25 @@
+CASALTV — PACOTE DE INTEGRAÇÃO v2
+
+ESTRUTURA
+- main/casaltv-web-engine.js: Motor Web reconstruído a partir do HTML de teste funcional enviado.
+- functions/tmdb.js: proxy TMDB do Cloudflare Pages; mantém o token fora do navegador e do GitHub.
+- supabase/casaltv_supabase_setup_v2.sql: estrutura isolada e políticas RLS para a lista compartilhada.
+- teste-casaltv-integrado.html: cópia do teste funcional com o motor externo; serve apenas para teste, não substitui o Index visual atual.
+
+INSTALAÇÃO
+1. No repositório, substitua main/casaltv-web-engine.js por este Motor e adicione o arquivo tmdb.js dentro de uma única pasta functions na raiz do projeto. Preserve os caminhos exatamente.
+2. No painel Cloudflare Pages, abra Settings > Variables and Secrets > Add > Secret. Crie TMDB_READ_TOKEN e coloque o TMDB API Read Access Token. O token não deve ficar no JavaScript nem no GitHub. Depois faça um novo deploy.
+3. No Supabase, habilite Authentication > Providers > Anonymous Sign-Ins. O Motor usa sessões anônimas persistidas no navegador para identificar os dois dispositivos.
+4. No SQL Editor do Supabase, execute supabase/casaltv_supabase_setup_v2.sql. O SQL cria somente objetos casaltv_v2_* e casaltv_private_v2; não apaga tabelas antigas. As funções com privilégios ficam em schema não exposto, enquanto o RPC público é SECURITY INVOKER.
+5. No primeiro dispositivo, escolha Hélio ou Maria e clique em Criar sala do casal. Envie o código exibido ao segundo dispositivo.
+6. No segundo dispositivo, escolha o outro perfil, informe o código e clique em Entrar com código.
+7. No Index atual, confirme que continua existindo: <script src="./main/casaltv-web-engine.js" defer></script>
+
+O QUE SINCRONIZA
+A lista compartilhada (incluindo o marcador Continuar depois) sincroniza pelo Supabase e recebe atualizações em tempo real. O catálogo vem do TMDB através da Function /tmdb. A transmissão de tela do protótipo continua sendo BroadcastChannel entre abas do mesmo navegador; ela não foi convertida em streaming entre dispositivos.
+
+IMPORTANTE
+- A inicialização do catálogo não espera o Supabase. Falhas do Supabase não devem prender o Hero em Carregando.
+- A sessão anônima fica armazenada no navegador. Limpar os dados do navegador pode fazer aquele dispositivo perder o vínculo com a sala; para produção, será melhor migrar os dispositivos para contas permanentes.
+- Como o token TMDB apareceu no HTML de teste enviado, gere um novo Read Access Token caso aquele arquivo/token tenha sido publicado em um repositório público. Guarde o novo token somente no segredo TMDB_READ_TOKEN do Cloudflare.
+- A integração foi validada por inspeção do código e verificação sintática JavaScript. Não foi possível executar uma conexão real com o projeto Supabase nesta sessão; a conexão efetiva depende de aplicar o SQL e habilitar Anonymous Sign-Ins.
