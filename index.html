@@ -1132,6 +1132,18 @@ function init() {
     p.hidden = !abrir; $('header').classList.toggle('aberto', abrir); $('#abrirBusca').setAttribute('aria-expanded', abrir);
     if (abrir) $('#q').focus(); else $('#limpar').click();
   };
+  // integração com o site: ele informa o perfil e manda pausar quando a seção é fechada
+  const SITE = 'https://casals.laranjoputasso3000.workers.dev';
+  const PERFIS = ['Hélio', 'Maria'];
+  const pedido = new URLSearchParams(location.search).get('perfil');
+  if (PERFIS.includes(pedido)) try { localStorage.setItem('casaltv.profile', pedido); } catch {}
+  addEventListener('message', e => {
+    if (e.origin !== SITE || e.source !== parent) return;
+    if (e.data?.lovebunny === 'pausar') document.querySelectorAll('video').forEach(v => v.pause());
+    if (e.data?.lovebunny === 'perfil' && PERFIS.includes(e.data.nome) && $('#eu').value !== e.data.nome) {
+      $('#eu').value = e.data.nome; $('#eu').dispatchEvent(new Event('change'));
+    }
+  });
   const perfil = (() => { try { return localStorage.getItem('casaltv.profile'); } catch { return null; } })();
   if ([...$('#eu').options].some(o => o.value === perfil)) $('#eu').value = perfil;
   $('#eu').onchange = async () => {
