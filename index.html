@@ -154,8 +154,9 @@ footer{padding:32px var(--pad);color:var(--m);font-size:12px}
         <h3>Dispositivos conectados</h3><ul id="lbReceptores" style="padding-left:18px"></ul>
       </div>
     </div>
-    <div id="lbOutro" hidden>
-      <p>A captura de tela é feita pelo aplicativo no celular Android. Para exibir neste aparelho, digite o endereço mostrado no celular.</p>
+    <div id="lbOutro">
+      <h3>Ver a imagem neste aparelho</h3>
+      <p>Para TV, computador ou outro celular. No celular que transmite, o aplicativo mostra um endereço e um código. Digite o endereço aqui. A imagem aparece na página que abrir, não neste site.</p>
       <div class="acoes"><input id="lbIp" placeholder="192.168.0.10:8765" aria-label="Endereço do celular" inputmode="decimal"><button type="button" id="lbAbrir" class="p">Abrir receptor</button></div>
     </div>
   </div>
@@ -482,13 +483,30 @@ const Connect = (() => {
     gravar('lovebunny.connect', token);
   }
   function abrirApp(acao) {
+    if (location.protocol !== 'https:') return desenhar(null, 'Abra o site pelo endereço publicado (https). Aberto como arquivo, o aplicativo recusa a conexão.');
     if (!token) novoToken();
     const volta = location.origin + location.pathname + '#sem-app';
     const q = new URLSearchParams({origem:location.origin, token});
     location.href = `intent://${acao}?${q}#Intent;scheme=lovebunny;package=${PACOTE};S.browser_fallback_url=${encodeURIComponent(volta)};end`;
   }
-  const chamar = (caminho, opcoes = {}) => fetch(BASE + caminho, {...opcoes, targetAddressSpace:'loopback', cache:'no-store',
-    signal:AbortSignal.timeout(20000), headers:{Authorization:'Bearer ' + token, ...opcoes.headers}});
+  async function chamar(caminho, opcoes = {}) {
+    const o = {...opcoes, cache:'no-store', signal:AbortSignal.timeout(20000), headers:{Authorization:'Bearer ' + token, ...opcoes.headers}};
+    try { return await fetch(BASE + caminho, {...o, targetAddressSpace:'loopback'}); }
+    catch (e) {
+      if (e.name !== 'TypeError') throw e;
+      return fetch(BASE + caminho, o);   // navegador sem essa opção
+    }
+  }
+  async function motivoDaFalha(e) {
+    for (const name of ['loopback-network', 'local-network-access']) {
+      try {
+        if ((await navigator.permissions.query({name})).state === 'denied')
+          return 'O navegador está bloqueando o acesso ao aplicativo. Toque no ícone à esquerda do endereço, abra Permissões e libere o acesso a apps neste dispositivo ou à rede local. Depois recarregue a página.';
+        break;
+      } catch {}
+    }
+    return `Não consegui falar com o aplicativo (${e.name}). Deixe o LoveBunny Connect aberto, toque em "Conectar ao aplicativo" e permita o acesso se o navegador perguntar. A transmissão também funciona sem isso: basta abrir no outro aparelho o endereço que o aplicativo mostra.`;
+  }
   function desenhar(d, erro = '') {
     $('#lbEstado').textContent = d ? estados[d.estado] || d.estado : 'Aplicativo não encontrado';
     $('#lbErro').textContent = erro || d?.erro || '';
@@ -508,9 +526,9 @@ const Connect = (() => {
       if (r.status === 401 || r.status === 403) desenhar(null, 'O aplicativo está aberto, mas não autorizou este site. Toque em "Conectar ao aplicativo".');
       else if (!r.ok) throw Error('O aplicativo respondeu ' + r.status);
       else desenhar(await r.json());
-    } catch {
-      desenhar(null, 'Não foi possível falar com o aplicativo. Abra o LoveBunny Connect e permita o acesso à rede local se o navegador pedir.');
+    } catch (e) {
       parar_consulta();
+      desenhar(null, await motivoDaFalha(e));
     } finally { ocupado = false; }
   }
   const parar_consulta = () => { clearInterval(relogio); relogio = 0; };
@@ -526,7 +544,7 @@ const Connect = (() => {
     catch { desenhar(null, 'Falha ao enviar o comando ao aplicativo.'); }
   }
   function iniciar() {
-    $('#lbAndroid').hidden = !android; $('#lbOutro').hidden = android;
+    $('#lbAndroid').hidden = !android;
     $('#abrirConnect').onclick = () => { $('#lb').showModal(); if (android && token) procurar(); };
     $('#lbFechar').onclick = () => $('#lb').close();
     $('#lb').addEventListener('close', parar_consulta);
